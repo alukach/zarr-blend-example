@@ -17,7 +17,9 @@ and a toggle between two **view modes**:
 - **Split** — one global map with a draggable swipe handle: frame-by-frame on the
   left of the divider, smoothed on the right.
 
-A loading indicator shows while forecast data is fetching.
+The active view mode is held in the URL (`?mode=split` / `?mode=side-by-side`)
+and defaults to **split**, so a view can be bookmarked or shared. A loading
+indicator shows while forecast data is fetching.
 
 ![Split view: frame-by-frame on the left, smoothed on the right](docs/preview.png)
 
@@ -48,60 +50,67 @@ Pausing tears the loop down (the playhead freezes); the scrubber seeks the
 playhead directly. Because every map reads the same `position`, they stay
 phase-locked. What each one does with it is the whole story.
 
-### Frame-by-frame (left): snap to an integer layer
+Both modes share one fragment-shader module
+([`src/hrrr/sampleColormapBlend.ts`](src/hrrr/sampleColormapBlend.ts)) that
+samples the array texture, colormaps it, and derives a soft coverage alpha. The
+only difference is a `blend` flag.
 
-The discrete pane floors the playhead and samples that one depth slice of the
-array texture
-([`src/hrrr/sampleTexture2DArray.ts`](src/hrrr/sampleTexture2DArray.ts)):
+### Frame-by-frame: snap to an integer layer
 
-```glsl
-float v = texture(dataTex, vec3(geometry.uv, layerIndex)).r;  // layerIndex = floor(position)
-```
-
-Its render only updates when `floor(position)` changes — once per forecast hour
-of playback. Between those moments nothing moves, so the eye sees a hard cut from
-hour _N_ to hour _N+1_. This is how
+With `blend = 0` the module floors the playhead and shows that single depth
+slice, re-rendering only when `floor(position)` changes — once per forecast hour.
+Between those moments nothing moves, so the eye sees a hard cut from hour _N_ to
+_N+1_. This is how
 [`kentstephen/zarr-road-risk`](https://github.com/kentstephen/zarr-road-risk/tree/23a3cd791b579e1f47e39a069a642522889fbaed)
 animates the same dataset.
 
-### Smoothed (right): interpolate between two layers on the GPU
+### Smoothed: cross-fade two colormapped frames
 
-The smoothed pane keeps the **fractional** part of the playhead and blends the
-two frames straddling it, per pixel, in the fragment shader
-([`src/hrrr/sampleTexture2DArrayBlend.ts`](src/hrrr/sampleTexture2DArrayBlend.ts)):
+With `blend = 1` the module keeps the **fractional** part of the playhead and
+cross-fades the two frames straddling it, per pixel:
 
 ```glsl
 float idxA = floor(position);
 float idxB = mod(idxA + 1.0, frameCount);
-float t    = position - idxA;                       // blend factor in [0, 1)
+float t    = position - idxA;                  // blend factor in [0, 1)
 
-float a = texture(dataTex, vec3(geometry.uv, idxA)).r;   // this hour's value
-float b = texture(dataTex, vec3(geometry.uv, idxB)).r;   // next hour's value
-float v = mix(a, b, t);                             // linear cross-fade
+vec4 sa = shade(texture(dataTex, vec3(uv, idxA)).r);  // colormapped RGBA + alpha
+vec4 sb = shade(texture(dataTex, vec3(uv, idxB)).r);
+
+float outA  = mix(sa.a, sb.a, t);
+vec3  outRGB = mix(sa.rgb * sa.a, sb.rgb * sb.a, t) / outA;   // premultiplied fade
 ```
 
-`position` advances every animation frame, so `t` sweeps smoothly from 0 toward 1
-between each pair of forecast hours, and `v` glides with it. At `t = 0.25` every
-pixel shows a value one-quarter of the way from this hour to the next.
-
-This is the technique from
+`position` advances every animation frame, so `t` sweeps from 0 toward 1 between
+each pair of forecast hours and the picture glides with it. This follows
 [`alukach/firesmoke`](https://github.com/alukach/firesmoke/blob/5f780cf357bf6dd126a3f1e26cd3613dd55c0c3a/viewer/src/Pm25Layer.ts#L87-L89),
-whose layer blends two PM2.5 frames with `mix(pm25A, pm25B, tMix)`. The only
-adaptation here is the source of the two samples: instead of two separate
-bitmaps, they are two **depth slices of one array texture** — both already
-resident on the GPU.
+which cross-fades two frames with `mix(pm25A, pm25B, tMix)` — here the two samples
+are **depth slices of one array texture**, both already resident on the GPU.
+
+### Cross-fade colors, not raw values (edges + nodata)
+
+A subtle but important detail: each frame is **colormapped first, then the two
+RGBA results are cross-faded** — rather than mixing the two raw values and
+colormapping once. Cloud cover has sharp 0↔high edges that jump position between
+frames; mixing raw values synthesizes intermediate low values that the `Blues`
+ramp renders near-white, and a hard transparency cutoff makes that thin fringe
+*pop* on and off every frame — visibly jerky white edges. Colormapping first
+avoids the synthesized values, and a **soft coverage alpha**
+(`smoothstep(0, alphaRamp, value)`, fully transparent at 0% cloud) lets edges
+fade through transparency instead of popping. The same `shade()` treats `NaN`
+nodata as fully transparent, so the data's masked regions (and the model's domain
+boundary) fade gracefully too.
 
 ### Why interpolate on the GPU
 
-- **Cheap.** `mix()` is one instruction per pixel. Smoothing costs essentially
-  nothing on top of drawing the frame.
+- **Cheap.** The cross-fade is a handful of instructions per pixel — essentially
+  free on top of drawing the frame.
 - **Decoupled frame rates.** Forecast data has an hourly cadence and plays back
   at a handful of frames per second, but the cross-fade renders at the display's
   full refresh rate. The smoothness is independent of the data's resolution.
 - **No churn.** Both frames already live in the array texture, so a sub-frame
   step changes a single uniform (`position`) — no decoding, no re-upload, no
-  garbage. The discrete pane, by contrast, swaps an integer; the smoothed pane
-  reuses the identical texture and just nudges a float.
+  garbage. The frame-by-frame mode just floors the same playhead.
 
 ## How split mode works
 

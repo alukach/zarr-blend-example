@@ -27,10 +27,12 @@ export function buildZarrLayer(o: BuildZarrLayerOpts) {
   const layerIndex = Math.floor(o.position) % HRRR_LEAD_TIME_COUNT;
   const renderTile =
     o.mode === "discrete"
-      ? makeDiscreteRenderTile({ layerIndex, colormapTexture: o.colormapTexture })
+      ? makeDiscreteRenderTile({
+          position: o.position,
+          colormapTexture: o.colormapTexture,
+        })
       : makeBlendRenderTile({
           position: o.position,
-          frameCount: HRRR_LEAD_TIME_COUNT,
           colormapTexture: o.colormapTexture,
         });
 

@@ -28,6 +28,13 @@ const INITIAL_VIEW: ViewState = {
   pitch: 0,
 };
 
+/** View mode is held in the `?mode=` query param; defaults to split. */
+function readModeFromUrl(): ViewMode {
+  if (typeof window === "undefined") return "split";
+  const m = new URLSearchParams(window.location.search).get("mode");
+  return m === "side-by-side" || m === "split" ? m : "split";
+}
+
 export default function App() {
   const [arr, setArr] = useState<zarr.Array<
     "float32",
@@ -38,7 +45,7 @@ export default function App() {
   const [viewState, setViewState] = useState<ViewState>(INITIAL_VIEW);
   const [error, setError] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<ViewMode>("side-by-side");
+  const [mode, setMode] = useState<ViewMode>(readModeFromUrl);
   const [playing, setPlaying] = useState(true);
   const [splitFraction, setSplitFraction] = useState(0.5);
   const [dataLoading, setDataLoading] = useState(true);
@@ -99,6 +106,15 @@ export default function App() {
   }, [initTimeIdx]);
 
   const handleViewportLoad = useCallback(() => setDataLoading(false), []);
+
+  // Reflect the current view mode in the URL (`?mode=`), including on first load.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("mode") !== mode) {
+      url.searchParams.set("mode", mode);
+      window.history.replaceState(null, "", url);
+    }
+  }, [mode]);
 
   // --- Linked camera: whichever map moves writes the shared view state.
   // Programmatic prop updates on the partner map do not re-fire onMove. ---

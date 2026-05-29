@@ -51,8 +51,12 @@ export const FIELD = {
   colormapIndex: COLORMAP_INDEX.blues,
   reversed: false,
   unit: "%",
-  /** Discard clear-sky pixels (<= 0) so the basemap shows through. */
-  hideAtOrBelow: 0,
+  /**
+   * Soft coverage ramp (raw % units): cloud cover fades in from transparent at
+   * 0% to fully opaque at this value. Replaces a hard clear-sky cutoff so cloud
+   * edges fade through transparency instead of popping a white fringe.
+   */
+  alphaRamp: 6,
 } as const;
 
 /** HRRR inits every 6 h since 2018-07-13 12:00 UTC (root `time_resolution`). */
