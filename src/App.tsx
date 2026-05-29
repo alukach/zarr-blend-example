@@ -13,9 +13,14 @@ import {
   initTimeIdxFromDate,
   ZARR_URL,
 } from "./hrrr/metadata.js";
+import {
+  DEFAULT_STRATEGY,
+  strategyInfo,
+  type SmoothStrategy,
+} from "./hrrr/strategies.js";
 
-/** Frames per second of forecast time (49 hourly frames loop continuously). */
-const FRAMES_PER_SEC = 4;
+/** Base forecast frames per second at 1× speed (× the speed multiplier). */
+const BASE_FRAMES_PER_SEC = 4;
 
 /** Pin a recent, complete forecast init_time. */
 const DEFAULT_INIT_DATE = new Date("2026-05-15T00:00:00Z");
@@ -47,12 +52,14 @@ export default function App() {
 
   const [mode, setMode] = useState<ViewMode>(readModeFromUrl);
   const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState(1);
+  const [strategy, setStrategy] = useState<SmoothStrategy>(DEFAULT_STRATEGY);
   const [splitFraction, setSplitFraction] = useState(0.5);
   const [dataLoading, setDataLoading] = useState(true);
 
   const { position, seek } = useFrameClock({
     playing,
-    framesPerSec: FRAMES_PER_SEC,
+    framesPerSec: BASE_FRAMES_PER_SEC * speed,
     frameCount: HRRR_LEAD_TIME_COUNT,
   });
 
@@ -137,7 +144,7 @@ export default function App() {
                     arr={arr}
                     initTimeIdx={initTimeIdx}
                     colormapImage={colormapImage}
-                    mode="discrete"
+                    strategy="floor"
                     position={position}
                     viewState={viewState}
                     onMove={handleMove}
@@ -153,13 +160,13 @@ export default function App() {
                     arr={arr}
                     initTimeIdx={initTimeIdx}
                     colormapImage={colormapImage}
-                    mode="blend"
+                    strategy={strategy}
                     position={position}
                     viewState={viewState}
                     onMove={handleMove}
                     onViewportLoad={handleViewportLoad}
-                    label="Smoothed"
-                    sublabel="GPU cross-fade between frames"
+                    label={`Smoothed · ${strategyInfo(strategy).label}`}
+                    sublabel={strategyInfo(strategy).description}
                     badgeSide="right"
                   />
                 </div>
@@ -170,6 +177,7 @@ export default function App() {
                 initTimeIdx={initTimeIdx}
                 colormapImage={colormapImage}
                 position={position}
+                strategy={strategy}
                 viewState={viewState}
                 onMove={handleMove}
                 onViewportLoad={handleViewportLoad}
@@ -191,6 +199,10 @@ export default function App() {
             position={position}
             frameCount={HRRR_LEAD_TIME_COUNT}
             onSeek={seek}
+            speed={speed}
+            onSpeedChange={setSpeed}
+            strategy={strategy}
+            onStrategyChange={setStrategy}
             mode={mode}
             onModeChange={setMode}
           />

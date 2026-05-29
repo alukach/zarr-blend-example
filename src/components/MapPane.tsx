@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { Map as MaplibreMap } from "react-map-gl/maplibre";
 import type { ViewStateChangeEvent } from "react-map-gl/maplibre";
 import * as zarr from "zarrita";
-import { buildZarrLayer, type Mode } from "../hrrr/buildLayer.js";
+import { buildZarrLayer } from "../hrrr/buildLayer.js";
+import type { LayerStrategy } from "../hrrr/strategies.js";
 import { useColormapTexture } from "../hooks/useColormapTexture.js";
 import { DeckGlOverlay } from "./DeckGlOverlay.js";
 
@@ -23,7 +24,7 @@ export type MapPaneProps = {
   initTimeIdx: number;
   /** Device-agnostic colormap sprite; each pane uploads it to its own device. */
   colormapImage: ImageData;
-  mode: Mode;
+  strategy: LayerStrategy;
   /** Shared continuous playhead in [0, HRRR_LEAD_TIME_COUNT). */
   position: number;
   viewState: ViewState;
@@ -44,7 +45,7 @@ export function MapPane({
   arr,
   initTimeIdx,
   colormapImage,
-  mode,
+  strategy,
   position,
   viewState,
   onMove,
@@ -60,16 +61,16 @@ export function MapPane({
     if (!colormapTexture) return [];
     return [
       buildZarrLayer({
-        id: `hrrr-${mode}-${initTimeIdx}`,
+        id: `hrrr-${strategy}-${initTimeIdx}`,
         arr,
         initTimeIdx,
         colormapTexture,
-        mode,
+        strategy,
         position,
         onViewportLoad,
       }),
     ];
-  }, [arr, colormapTexture, mode, initTimeIdx, position, onViewportLoad]);
+  }, [arr, colormapTexture, strategy, initTimeIdx, position, onViewportLoad]);
 
   return (
     <div className="map-pane">

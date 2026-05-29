@@ -101,7 +101,9 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
   color: #e6e6ec;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 24px);
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .ctrl-btn {
@@ -120,6 +122,59 @@
 }
 .ctrl-btn:hover {
   background: rgba(255, 255, 255, 0.12);
+}
+.ctrl-btn-sm {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+  line-height: 1;
+}
+.ctrl-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* speed stepper */
+.ctrl-speed {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ctrl-speed-readout {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #c7c7d2;
+  min-width: 34px;
+  text-align: center;
+}
+
+/* strategy dropdown */
+.ctrl-strategy {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ctrl-strategy-label {
+  font-size: 11px;
+  color: #9a9aab;
+}
+.ctrl-strategy select {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e6e6ec;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 7px 26px 7px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23c7c7d2' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+.ctrl-strategy select option {
+  color: #111;
 }
 
 .ctrl-scrubber {

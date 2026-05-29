@@ -1,5 +1,6 @@
 import * as zarr from "zarrita";
 import type { ViewStateChangeEvent } from "react-map-gl/maplibre";
+import { strategyInfo, type SmoothStrategy } from "../hrrr/strategies.js";
 import { MapPane, type ViewState } from "./MapPane.js";
 import { SwipeHandle } from "./SwipeHandle.js";
 
@@ -8,6 +9,7 @@ export type SwipeMapProps = {
   initTimeIdx: number;
   colormapImage: ImageData;
   position: number;
+  strategy: SmoothStrategy;
   viewState: ViewState;
   onMove: (evt: ViewStateChangeEvent) => void;
   onViewportLoad: () => void;
@@ -34,6 +36,7 @@ export function SwipeMap({
   initTimeIdx,
   colormapImage,
   position,
+  strategy,
   viewState,
   onMove,
   onViewportLoad,
@@ -49,6 +52,7 @@ export function SwipeMap({
     onMove,
     onViewportLoad,
   };
+  const info = strategyInfo(strategy);
 
   return (
     <div className="pane swipe-stage">
@@ -56,7 +60,7 @@ export function SwipeMap({
       <div className="swipe-layer">
         <MapPane
           {...shared}
-          mode="discrete"
+          strategy="floor"
           label="Frame-by-frame"
           sublabel="snaps to each hourly frame"
           badgeSide="left"
@@ -70,9 +74,9 @@ export function SwipeMap({
       >
         <MapPane
           {...shared}
-          mode="blend"
-          label="Smoothed"
-          sublabel="GPU cross-fade between frames"
+          strategy={strategy}
+          label={`Smoothed · ${info.label}`}
+          sublabel={info.description}
           badgeSide="right"
         />
       </div>

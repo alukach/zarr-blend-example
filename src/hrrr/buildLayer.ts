@@ -3,38 +3,33 @@ import type { Texture } from "@luma.gl/core";
 import * as zarr from "zarrita";
 import { getTileData, type HrrrTileData } from "./getTileData.js";
 import { HRRR_GEOZARR_ATTRS, HRRR_LEAD_TIME_COUNT } from "./metadata.js";
-import { makeBlendRenderTile, makeDiscreteRenderTile } from "./renderTile.js";
+import { makeRenderTile } from "./renderTile.js";
 import { buildSelection } from "./selection.js";
-
-export type Mode = "discrete" | "blend";
+import type { LayerStrategy } from "./strategies.js";
 
 export type BuildZarrLayerOpts = {
   id: string;
   arr: zarr.Array<"float32", zarr.Readable>;
   initTimeIdx: number;
   colormapTexture: Texture;
-  mode: Mode;
+  strategy: LayerStrategy;
   /** Shared continuous playhead in [0, HRRR_LEAD_TIME_COUNT). */
   position: number;
   onViewportLoad?: () => void;
 };
 
 /**
- * Build one HRRR `ZarrLayer`. Discrete mode snaps to an integer frame; blend
- * mode feeds the fractional playhead to the GPU mix().
+ * Build one HRRR `ZarrLayer` for a given blend strategy. Snapping strategies
+ * (`floor`/`nearest`) only need to re-render when the integer frame changes;
+ * interpolating strategies re-render every animation tick.
  */
 export function buildZarrLayer(o: BuildZarrLayerOpts) {
-  const layerIndex = Math.floor(o.position) % HRRR_LEAD_TIME_COUNT;
-  const renderTile =
-    o.mode === "discrete"
-      ? makeDiscreteRenderTile({
-          position: o.position,
-          colormapTexture: o.colormapTexture,
-        })
-      : makeBlendRenderTile({
-          position: o.position,
-          colormapTexture: o.colormapTexture,
-        });
+  const snaps = o.strategy === "floor" || o.strategy === "nearest";
+  const frame =
+    o.strategy === "nearest"
+      ? Math.round(o.position) % HRRR_LEAD_TIME_COUNT
+      : Math.floor(o.position) % HRRR_LEAD_TIME_COUNT;
+  const renderTrigger = snaps ? frame : o.position;
 
   const props: Record<string, unknown> = {
     id: o.id,
@@ -42,14 +37,18 @@ export function buildZarrLayer(o: BuildZarrLayerOpts) {
     metadata: HRRR_GEOZARR_ATTRS,
     selection: buildSelection(o.initTimeIdx),
     getTileData,
-    renderTile,
+    renderTile: makeRenderTile({
+      strategy: o.strategy,
+      position: o.position,
+      colormapTexture: o.colormapTexture,
+    }),
     // source.coop supports HTTP/2 multiplexing.
     maxRequests: 20,
     maxCacheSize: 10,
     opacity: 0.9,
     onViewportLoad: o.onViewportLoad,
     updateTriggers: {
-      renderTile: o.mode === "discrete" ? [layerIndex] : [o.position],
+      renderTile: [renderTrigger, o.strategy],
     },
   };
 
