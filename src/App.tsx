@@ -1,18 +1,18 @@
-import {
-  decodeColormapSprite,
-} from "@developmentseed/deck.gl-raster/gpu-modules";
+import { decodeColormapSprite } from "@developmentseed/deck.gl-raster/gpu-modules";
 import colormapsPngUrl from "@developmentseed/deck.gl-raster/gpu-modules/colormaps.png";
 import { useCallback, useEffect, useState } from "react";
 import type { ViewStateChangeEvent } from "react-map-gl/maplibre";
 import * as zarr from "zarrita";
+import { Controls, type ViewMode } from "./components/Controls.js";
 import { MapPane, type ViewState } from "./components/MapPane.js";
+import { SwipeMap } from "./components/SwipeMap.js";
+import { useFrameClock } from "./hooks/useFrameClock.js";
 import {
   FIELD_NAME,
   HRRR_LEAD_TIME_COUNT,
   initTimeIdxFromDate,
   ZARR_URL,
 } from "./hrrr/metadata.js";
-import { positionFromElapsed } from "./hrrr/frameClock.js";
 
 /** Frames per second of forecast time (49 hourly frames loop continuously). */
 const FRAMES_PER_SEC = 4;
@@ -35,9 +35,19 @@ export default function App() {
   > | null>(null);
   const [initTimeIdx, setInitTimeIdx] = useState(0);
   const [colormapImage, setColormapImage] = useState<ImageData | null>(null);
-  const [position, setPosition] = useState(0);
   const [viewState, setViewState] = useState<ViewState>(INITIAL_VIEW);
   const [error, setError] = useState<string | null>(null);
+
+  const [mode, setMode] = useState<ViewMode>("side-by-side");
+  const [playing, setPlaying] = useState(true);
+  const [splitFraction, setSplitFraction] = useState(0.5);
+  const [dataLoading, setDataLoading] = useState(true);
+
+  const { position, seek } = useFrameClock({
+    playing,
+    framesPerSec: FRAMES_PER_SEC,
+    frameCount: HRRR_LEAD_TIME_COUNT,
+  });
 
   // --- Load the colormap sprite once (device-agnostic ImageData). ---
   useEffect(() => {
@@ -82,23 +92,16 @@ export default function App() {
     };
   }, []);
 
-  // --- Shared animation clock: one rAF loop drives both panes' playhead. ---
+  // Re-arm the loading badge whenever the data selection changes; the maps'
+  // onViewportLoad clears it once tiles for the current view have rendered.
   useEffect(() => {
-    let raf = 0;
-    const start = performance.now();
-    const loop = (now: number) => {
-      setPosition(
-        positionFromElapsed(now - start, FRAMES_PER_SEC, HRRR_LEAD_TIME_COUNT),
-      );
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    setDataLoading(true);
+  }, [initTimeIdx]);
+
+  const handleViewportLoad = useCallback(() => setDataLoading(false), []);
 
   // --- Linked camera: whichever map moves writes the shared view state.
-  // Programmatic prop updates on the partner map do not re-fire onMove, so a
-  // shared value needs no feedback guard. ---
+  // Programmatic prop updates on the partner map do not re-fire onMove. ---
   const handleMove = useCallback((evt: ViewStateChangeEvent) => {
     const { longitude, latitude, zoom, bearing, pitch } = evt.viewState;
     setViewState({ longitude, latitude, zoom, bearing, pitch });
@@ -110,28 +113,70 @@ export default function App() {
     <div className="app">
       {ready ? (
         <>
-          <MapPane
-            arr={arr}
-            initTimeIdx={initTimeIdx}
-            colormapImage={colormapImage}
-            mode="discrete"
+          <div className="stage">
+            {mode === "side-by-side" ? (
+              <>
+                <div className="pane-slot">
+                  <MapPane
+                    arr={arr}
+                    initTimeIdx={initTimeIdx}
+                    colormapImage={colormapImage}
+                    mode="discrete"
+                    position={position}
+                    viewState={viewState}
+                    onMove={handleMove}
+                    onViewportLoad={handleViewportLoad}
+                    label="Frame-by-frame"
+                    sublabel="snaps to each hourly forecast frame"
+                    badgeSide="left"
+                  />
+                </div>
+                <div className="divider" />
+                <div className="pane-slot">
+                  <MapPane
+                    arr={arr}
+                    initTimeIdx={initTimeIdx}
+                    colormapImage={colormapImage}
+                    mode="blend"
+                    position={position}
+                    viewState={viewState}
+                    onMove={handleMove}
+                    onViewportLoad={handleViewportLoad}
+                    label="Smoothed"
+                    sublabel="GPU cross-fade between frames"
+                    badgeSide="right"
+                  />
+                </div>
+              </>
+            ) : (
+              <SwipeMap
+                arr={arr}
+                initTimeIdx={initTimeIdx}
+                colormapImage={colormapImage}
+                position={position}
+                viewState={viewState}
+                onMove={handleMove}
+                onViewportLoad={handleViewportLoad}
+                splitFraction={splitFraction}
+                onSplitChange={setSplitFraction}
+              />
+            )}
+          </div>
+
+          {dataLoading ? (
+            <div className="loading-badge">
+              <span className="spinner" /> Loading forecast data…
+            </div>
+          ) : null}
+
+          <Controls
+            playing={playing}
+            onPlayPause={() => setPlaying((p) => !p)}
             position={position}
-            viewState={viewState}
-            onMove={handleMove}
-            label="Frame-by-frame"
-            sublabel="snaps to each hourly forecast frame"
-          />
-          <div className="divider" />
-          <MapPane
-            arr={arr}
-            initTimeIdx={initTimeIdx}
-            colormapImage={colormapImage}
-            mode="blend"
-            position={position}
-            viewState={viewState}
-            onMove={handleMove}
-            label="Smoothed"
-            sublabel="GPU cross-fade between frames"
+            frameCount={HRRR_LEAD_TIME_COUNT}
+            onSeek={seek}
+            mode={mode}
+            onModeChange={setMode}
           />
         </>
       ) : (

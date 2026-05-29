@@ -1,71 +1,52 @@
 # zarr-blend-example
 
-A side-by-side demo of two ways to animate a NOAA HRRR weather forecast read
-**live from Zarr in the browser**. The screen splits down the middle; both halves
-render the same 48-hour cloud-cover forecast as a `deck.gl-raster` map over a
-dark basemap. They differ in one thing only — how they move between forecast
-frames:
+A demo of two ways to animate a NOAA HRRR weather forecast read **live from Zarr
+in the browser**. It renders the 48-hour cloud-cover forecast as a
+`deck.gl-raster` map over a dark basemap and contrasts two ways of moving between
+the hourly forecast frames:
 
-| Left — **Frame-by-frame** | Right — **Smoothed** |
+| **Frame-by-frame** | **Smoothed** |
 | --- | --- |
 | Snaps to each hourly frame. The picture jumps once per step. | Cross-fades continuously between frames on the GPU. The picture flows. |
 
-The two maps' cameras are linked: pan or zoom one and the other follows.
+A bottom bar holds **play/pause**, a **scrubber** to seek to any forecast hour,
+and a toggle between two **view modes**:
+
+- **Side by side** — two maps, frame-by-frame on the left, smoothed on the right,
+  cameras linked so panning/zooming one moves the other.
+- **Split** — one global map with a draggable swipe handle: frame-by-frame on the
+  left of the divider, smoothed on the right.
+
+A loading indicator shows while forecast data is fetching.
 
 ![Split view: frame-by-frame on the left, smoothed on the right](docs/preview.png)
-
-## Run it
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-Open the printed URL. The app reads the Zarr store directly over HTTPS — no
-backend, no API key.
-
-```bash
-pnpm build     # type-check + production bundle into dist/
-pnpm preview   # serve the production build locally
-```
-
-## The data
-
-[NOAA HRRR forecast, 48 hour](https://source.coop/dynamical/noaa-hrrr-forecast-48-hour)
-(via [dynamical.org](https://dynamical.org/catalog/noaa-hrrr-forecast-48-hour/)),
-served on Source Cooperative as a **Zarr v3** store with CORS enabled and HTTP
-range requests — so [`zarrita`](https://github.com/manzt/zarrita.js) can read it
-straight from the browser.
-
-The grid is Lambert Conformal Conic (1059 × 1799 cells at 3 km over the
-continental US). Each variable is chunked `[1, 49, 1059, 1799]`:
-
-> **One chunk holds all 49 hourly forecast frames** for a single init time across
-> the whole grid.
-
-That chunking is the key to the whole demo. A single fetch returns the entire
-animation. The 49 frames are uploaded once to the GPU as one `2d-array`
-`r32float` texture (depth = 49), and from then on every animation frame is just a
-texture lookup — no further network traffic, no re-uploads.
-
-Reprojection from Lambert Conformal Conic to the map's Web Mercator is handled
-for free by [`@developmentseed/deck.gl-zarr`](https://www.npmjs.com/package/@developmentseed/deck.gl-zarr)'s
-`ZarrLayer`, driven by the GeoZarr `proj:wkt2` metadata in
-[`src/hrrr/metadata.ts`](src/hrrr/metadata.ts). Both panes share this exact
-loading + reprojection path; they diverge only in a single shader module.
+The app reads a [NOAA HRRR 48-hour forecast](https://source.coop/dynamical/noaa-hrrr-forecast-48-hour)
+Zarr store directly over HTTPS — no backend, no API key. The store is chunked so
+that **one fetch returns all 49 hourly frames** for an init time. Those frames
+upload to the GPU once as a single `2d-array` `r32float` texture (depth = 49), so
+every animation frame after that is just a texture lookup — no further network
+traffic, no re-uploads. That single GPU-resident texture is what makes the
+blending below essentially free.
 
 ## How the smoothing works
 
-Both panes are driven by **one shared animation clock**. A single
-`requestAnimationFrame` loop in [`src/App.tsx`](src/App.tsx) converts elapsed
-wall-clock time into a continuous **playhead position**:
+Every map is driven by **one shared animation clock**
+([`src/hooks/useFrameClock.ts`](src/hooks/useFrameClock.ts)). While playing, a
+`requestAnimationFrame` loop advances a continuous **playhead position**:
 
 ```ts
-position = (elapsedSeconds * framesPerSec) % 49   // a float in [0, 49)
+position = (position + dt * framesPerSec) % 49   // a float in [0, 49)
 ```
 
-Because both panes read the same `position`, they stay phase-locked. What each
-pane does with it is the whole story.
+Pausing tears the loop down (the playhead freezes); the scrubber seeks the
+playhead directly. Because every map reads the same `position`, they stay
+phase-locked. What each one does with it is the whole story.
 
 ### Frame-by-frame (left): snap to an integer layer
 
@@ -122,41 +103,21 @@ resident on the GPU.
   garbage. The discrete pane, by contrast, swaps an integer; the smoothed pane
   reuses the identical texture and just nudges a float.
 
-## How the maps stay linked
+## How split mode works
 
-`App` owns one `viewState` (longitude, latitude, zoom, bearing, pitch). Each map
-is a controlled [`react-map-gl`](https://visgl.github.io/react-map-gl/) `<Map>`:
-it renders from that shared `viewState` and reports user gestures through
-`onMove`. Whichever map the user drags writes the shared `viewState`; the other
-map re-renders from the new value. Programmatically setting a map's view does not
-re-fire `onMove`, so a shared value needs no feedback guard.
+Split mode shows the two techniques on one map. It stacks two full-screen maps
+that share a single camera and an identical basemap — so they read as one global
+map — and clips the top one with CSS `clip-path: inset(0 0 0 <fraction>%)` to
+reveal only the portion right of the divider. The bottom map carries the
+frame-by-frame layer (seen on the left), the top map the smoothed layer (seen on
+the right); a draggable handle moves the seam. Because both maps render the same
+camera, the seam is invisible except in the forecast data itself.
 
-## Deployment
-
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) builds with pnpm
-and publishes `dist/` to GitHub Pages on every push to `main`, using the official
-Pages actions. Set the repository's **Settings → Pages → Source** to **GitHub
-Actions**. The Vite `base` is `/zarr-blend-example/` so assets resolve under the
-project's Pages path.
-
-## Project layout
-
-```
-src/
-  App.tsx                          shared clock, linked camera, split layout
-  components/
-    MapPane.tsx                    one map + one ZarrLayer (discrete or blend)
-    DeckGlOverlay.tsx              deck.gl ↔ react-map-gl glue
-  hrrr/
-    metadata.ts                    GeoZarr/projection metadata, store URL, field
-    selection.ts                   pin init_time, keep all 49 leads
-    getTileData.ts                 fetch one chunk → 2d-array texture (49 layers)
-    frameClock.ts                  elapsed time → playhead position
-    sampleTexture2DArray.ts        discrete sampler (frame-by-frame)
-    sampleTexture2DArrayBlend.ts   blended sampler (mix between two frames)
-    filterRange.ts                 drop clear-sky pixels
-    renderTile.ts                  assemble the deck.gl-raster pipelines
-```
+This is deliberately *not* deck.gl's `ClipExtension` (as in
+[`vermont-cog-comparison`](https://github.com/developmentseed/deck.gl-raster/tree/main/examples/vermont-cog-comparison)):
+the `deck.gl-raster` `ZarrLayer`'s custom shader pipeline doesn't expose geometry
+to the extension's per-pixel clip, so an in-shader clip discards every fragment.
+Clipping the map element instead reuses the exact, proven single-map render path.
 
 ## Credits
 
