@@ -56,8 +56,14 @@ export function SwipeMap({
 
   return (
     <div className="pane swipe-stage">
-      {/* Bottom layer: frame-by-frame, visible on the left of the divider. */}
-      <div className="swipe-layer">
+      {/* Frame-by-frame, clipped to the LEFT of the divider. Both layers are
+          clipped to their own half so they never overlap — otherwise this
+          full-screen layer shows through the smoothed layer's transparent
+          (cleared / fading-out) pixels on the right, hiding fade-outs. */}
+      <div
+        className="swipe-layer"
+        style={{ clipPath: `inset(0 ${(1 - splitFraction) * 100}% 0 0)` }}
+      >
         <MapPane
           {...shared}
           strategy="floor"
@@ -67,7 +73,7 @@ export function SwipeMap({
         />
       </div>
 
-      {/* Top layer: smoothed, clipped to reveal only right of the divider. */}
+      {/* Smoothed, clipped to reveal only right of the divider. */}
       <div
         className="swipe-layer"
         style={{ clipPath: `inset(0 0 0 ${splitFraction * 100}%)` }}

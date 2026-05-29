@@ -122,13 +122,15 @@ masked regions and the model's domain boundary fade gracefully.
 
 ## How split mode works
 
-Split mode shows the two techniques on one map. It stacks two full-screen maps
-that share a single camera and an identical basemap — so they read as one global
-map — and clips the top one with CSS `clip-path: inset(0 0 0 <fraction>%)` to
-reveal only the portion right of the divider. The bottom map carries the
-frame-by-frame layer (seen on the left), the top map the smoothed layer (seen on
-the right); a draggable handle moves the seam. Because both maps render the same
-camera, the seam is invisible except in the forecast data itself.
+Split mode shows the two techniques on one map. Two maps that share a single
+camera and an identical basemap — so they read as one global map — are stacked
+and **each clipped with CSS `clip-path` to its own half of the divider**
+(frame-by-frame to the left, smoothed to the right); a draggable handle moves the
+seam. Because both render the same camera, the seam is invisible except in the
+forecast data itself. Clipping *both* halves (rather than only the top) matters:
+if the frame-by-frame map stayed full-screen under the smoothed one, it would
+show through the smoothed layer's transparent (cleared / fading-out) pixels on
+the right — filling in fade-outs so clouds only ever appeared to fade *in*.
 
 This is deliberately *not* deck.gl's `ClipExtension` (as in
 [`vermont-cog-comparison`](https://github.com/developmentseed/deck.gl-raster/tree/main/examples/vermont-cog-comparison)):
